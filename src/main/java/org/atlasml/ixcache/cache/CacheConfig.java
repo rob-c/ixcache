@@ -117,7 +117,14 @@ public record CacheConfig(
         };
         String digits = shift == 0 ? t : t.substring(0, t.length() - 1).trim();
         try {
-            return Math.multiplyExact(Long.parseLong(digits), 1L << shift);
+            long bytes = Math.multiplyExact(Long.parseLong(digits), 1L << shift);
+            if (bytes <= 0) {
+                // A cache of no bytes, or of a negative number of them, is a
+                // configuration mistake; saying so here beats a cache that
+                // starts and evicts everything it holds.
+                throw new IllegalArgumentException("bad size '" + s + "'");
+            }
+            return bytes;
         } catch (NumberFormatException | ArithmeticException e) {
             throw new IllegalArgumentException("bad size '" + s + "'", e);
         }

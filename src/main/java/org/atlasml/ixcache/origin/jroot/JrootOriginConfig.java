@@ -42,8 +42,11 @@ public record JrootOriginConfig(Config config, int pool, Duration idle) {
         if (proxy.isPresent()) {
             config = config.withProxyPath(java.nio.file.Path.of(proxy.get()));
         }
-        Optional<String> token = Optional.ofNullable(env.get("BEARER_TOKEN"))
-                .or(() -> Optional.ofNullable(env.get("IXCACHE_ORIGIN_TOKEN")))
+        // The cache's own setting wins over the ambient one: a worker node's
+        // BEARER_TOKEN belongs to whoever is running on it, and a cache
+        // daemon that inherited it would be authenticating as somebody else.
+        Optional<String> token = Optional.ofNullable(env.get("IXCACHE_ORIGIN_TOKEN"))
+                .or(() -> Optional.ofNullable(env.get("BEARER_TOKEN")))
                 .filter(value -> !value.isBlank());
         if (token.isPresent()) {
             // The native client had no token support at all; this is a
