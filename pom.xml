@@ -109,6 +109,15 @@
       </exclusions>
     </dependency>
 
+    <!-- The origin client: a pure-Java XRootD client with no runtime
+         dependencies. A local 0.1.0-SNAPSHOT until it is released; see
+         docs/rebase-on-jroot.md. -->
+    <dependency>
+      <groupId>io.github.rob-c</groupId>
+      <artifactId>jroot</artifactId>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
+
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>

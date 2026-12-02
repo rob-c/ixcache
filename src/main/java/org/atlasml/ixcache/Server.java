@@ -46,6 +46,14 @@ public final class Server {
         if (cfg.localRoot().isPresent()) {
             log.warn("serving local files from {} instead of origins", cfg.localRoot().get());
             backend = new LocalBackend(cfg.localRoot().get(), io);
+        } else if ("jroot".equalsIgnoreCase(env.getOrDefault("IXCACHE_ORIGIN_CLIENT", "native"))) {
+            // The rebase: the same seam, JRoot underneath. See
+            // docs/rebase-on-jroot.md, which is what this flag is for — the
+            // two clients run the same tests and are flipped by environment.
+            var jroot = new org.atlasml.ixcache.origin.jroot.JrootBackend(
+                    org.atlasml.ixcache.origin.jroot.JrootOriginConfig.fromEnv(env));
+            onExit.add(jroot);
+            backend = jroot;
         } else {
             origins = new OriginBackend(OriginConfig.fromEnv(env));
             onExit.add(origins);
