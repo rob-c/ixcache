@@ -18,6 +18,7 @@ are not the same object.
 | JRoot is a dependency | `pom.xml` (`io.github.rob-c:jroot:0.1.0-SNAPSHOT`, local until released) |
 | the origin client, on JRoot | `origin/jroot/JrootBackend.java`, `origin/jroot/JrootOriginConfig.java` |
 | a switch, so both clients can be run | `Server.java` (`IXCACHE_ORIGIN_CLIENT=jroot|native`, default `native`) |
+| the adapter's tests | `origin/jroot/JrootBackendTest.java`: 6 tests against a real `XrootdServer` over TCP |
 
 `JrootBackend` implements the same two interfaces the native client does —
 `server.Backend` (`open`, `stat`) and `server.OpenFile` (`readv`, `close`,
@@ -88,10 +89,11 @@ environment flags so a like-for-like measurement is still possible:
 
 ## 3. What is left to finish phase A
 
-- [ ] `JrootBackendTest`: a small `ServerSocket` mock in this repository's test
-      tree, the way `OriginBackendTest` has one, covering open/stat/readv,
-      a redirect, a wait, and each failure mapping in §2.1. Nothing above the
-      seam needs a test; this adapter does.
+- [x] `JrootBackendTest` — six tests against a real `XrootdServer` over TCP
+      (ixcache's own front end serving a local directory, as `OriginBackendTest`
+      does for the native client): a range, a vector of three, thirty-two reads
+      on one session, stat, a missing file arriving as `NoSuchFileException`,
+      and an unreachable origin failing as `IOException`.
 - [ ] The Docker suite (`xrdcp`, ROOT, origin-stopped, restart) run twice, once
       per `IXCACHE_ORIGIN_CLIENT`, with the same files compared byte for byte.
 - [ ] `ixbench` cold/hot numbers per client, from the same client host, so the
@@ -105,37 +107,27 @@ environment flags so a like-for-like measurement is still possible:
 - [ ] Delete `origin/` (1,546 lines over ten files) once parity holds. Not
       before: it is the reference the parity run compares against.
 
-## 4. The cache engine is a different question
+## 4. The cache engine stays in ixcache — settled
 
-JRoot now carries `cache/BlockMap`, `cache/CachedFile`, `cache/BlockCache` and
-`cache/Origin` — a block cache of its own. It overlaps ixcache's `cache/`
-package (1,431 lines over ten files) but it is not a superset, and the
-differences are all in the direction of things a *server* needs and a library
-does not:
+This section used to weigh moving ixcache's cache onto JRoot's `cache/BlockCache`.
+That is now moot: **the block cache was removed from JRoot** (`rob-c/JRoot`
+`46516d9`, version `0.2.0-SNAPSHOT`), along with `JRoot.cache/cached` and
+`XrdClient.origin/cached`. A client library fetches bytes; what to keep, where
+and for how long is the service's business.
 
-| ixcache has | JRoot has | consequence |
-| --- | --- | --- |
-| block size frozen **per file** in `FileMeta` | block size **per cache**, and a mismatch discards the entry | changing `IXCACHE_BLOCK_SIZE` on a running cache is a phase-4 experiment in ixcache; on JRoot's cache it would be a flush |
-| `WriteBudget`: bounds bytes waiting to be written to one disk, and stops caching (but still serves) when the disk falls behind | nothing — a fetch writes before it returns | a slow NVMe under a fast WAN would back up inside JRoot's fetch path instead of degrading |
-| `MultiCache`: several disks, placement weighted by free space below the high watermark, per-disk LRU | one directory, one LRU | ixcache's multi-NVMe deployment is a first-class feature (`IXCACHE_CACHE_DIR` takes a list) |
-| `ReadResult`: bytes hit, bytes fetched, bytes out per read, feeding telemetry | `Stats` counters per entry | telemetry schema v1 would have to be re-derived |
-| Rucio `scope:name` cache keys with the md5 layout check | a caller-supplied key | the key derivation stays in ixcache either way — this one is a wash |
-| single-flight per **block** | single-flight per **run** | JRoot's is coarser and slightly better for the WAN, slightly worse for two readers wanting neighbouring blocks |
+The reasoning that decided it is worth keeping, because it is the same list
+that would have to be re-invented before a cache belongs in a library again:
 
-So the recommendation is:
+| a server's cache needs | a library should not own |
+| --- | --- |
+| block size frozen **per file** (`FileMeta`) | a cache-wide geometry makes the phase-4 block sweep a flush |
+| `WriteBudget`: bounds bytes waiting on a disk, serves but stops caching when it falls behind | a fetch that writes before returning stalls instead of degrading |
+| `MultiCache`: several NVMe disks, placement weighted by free space, per-disk LRU | `IXCACHE_CACHE_DIR` takes a list; one directory is a regression |
+| `ReadResult`: bytes hit, fetched and out per read, feeding telemetry v1 | `Stats` counters per entry cannot be un-split into per-read records |
 
-1. **Phase A (this branch): origin only.** Ship it. It deletes the protocol
-   code, the patched `GSIRequestHandler` dependency on the origin side and the
-   xrootd4j GSI client plumbing, and it buys TLS, tokens and replica failover.
-2. **Phase B, later and separately:** move the engine to JRoot's `BlockCache`
-   only if (a) multi-disk is dropped or pushed into JRoot as a `MultiCache`
-   equivalent, (b) a write budget exists there, and (c) `ReadResult`-shaped
-   accounting is available for telemetry. Until then ixcache's `Cache` stays
-   and JRoot supplies only the bytes — which is exactly what this branch does.
-
-The one thing that should *not* happen is both caches at once in one process.
-`CachingBackend` in front of a JRoot `BlockCache` in front of the origin would
-double the fetch path and halve the hit accounting.
+So phase B is cancelled, not deferred. ixcache keeps `cache/` (1,431 lines) and
+JRoot supplies only the bytes — which is exactly what this branch does. The
+"two caches in one process" hazard disappears with it.
 
 ## 5. Dependencies, versions, packaging
 
