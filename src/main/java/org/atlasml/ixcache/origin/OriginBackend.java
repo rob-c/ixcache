@@ -205,8 +205,14 @@ public final class OriginBackend implements Backend, AutoCloseable {
         List<String> keep = new ArrayList<>();
         for (String kv : opaque.split("&")) {
             String key = kv.contains("=") ? kv.substring(0, kv.indexOf('=')) : kv;
-            if (kv.isEmpty() || key.startsWith("xrdcl.") || key.startsWith("xrd.")
-                    || key.equals("tried") || key.equals("triedrc")) {
+            // xrdcl.unzip is how a client asks for one member of an archive,
+            // and the reference cache passes it on: dropping it makes every
+            // member read through the cache return the whole zip. The rest of
+            // the xrdcl.* namespace describes a client session the cache is
+            // not, and xrd.* is a hint the cache's own authentication decides.
+            boolean zipMember = key.startsWith("xrdcl.unzip");
+            if (kv.isEmpty() || key.startsWith("xrd.") || key.equals("tried")
+                    || key.equals("triedrc") || (key.startsWith("xrdcl.") && !zipMember)) {
                 continue;
             }
             keep.add(kv);
